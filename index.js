@@ -10,6 +10,28 @@ const port = 3000;
 app.use(express.json());
 
 // ---------------------------------------------------------------------------
+// W3 Stage 0 — SQLite database setup
+// ---------------------------------------------------------------------------
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync('tasks.db');
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
+  )
+`);
+
+const countRow = db.prepare('SELECT COUNT(*) AS count FROM tasks').get();
+if (countRow.count === 0) {
+  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
+  insert.run('Buy groceries', 0);
+  insert.run('Walk the dog', 1);
+  insert.run('Read a book', 0);
+}
+
+// ---------------------------------------------------------------------------
 // "Database" — just a list in memory. Gone when the server restarts.
 // (That data loss is the whole point of next week's database lesson.)
 // ---------------------------------------------------------------------------
@@ -52,7 +74,6 @@ app.get('/health', (req, res) => {
 app.get('/tasks', (req, res) => {
   let result = tasks;
 
-  // Extras: GET /tasks?done=true  → only finished (or only open) tasks.
   if (req.query.done !== undefined) {
     if (req.query.done !== 'true' && req.query.done !== 'false') {
       return res.status(400).json({ error: 'done must be true or false' });
@@ -61,7 +82,6 @@ app.get('/tasks', (req, res) => {
     result = result.filter((t) => t.done === done);
   }
 
-  // Extras: GET /tasks?search=milk → tasks whose title contains the word.
   if (req.query.search !== undefined) {
     const word = String(req.query.search).trim();
     if (word === '') {
@@ -74,9 +94,6 @@ app.get('/tasks', (req, res) => {
   res.json(result);
 });
 
-// ---------------------------------------------------------------------------
-// Extras — stats. Declared before "/tasks/:id" so "stats" isn't read as an id.
-// ---------------------------------------------------------------------------
 app.get('/stats', (req, res) => {
   const done = tasks.filter((t) => t.done).length;
   res.json({
@@ -86,15 +103,11 @@ app.get('/stats', (req, res) => {
   });
 });
 
-// Extras — reset back to the 3 example tasks. Handy for demos.
 app.post('/reset', (req, res) => {
   resetTasks();
   res.json(tasks);
 });
 
-// ---------------------------------------------------------------------------
-// Stage 3 — Create
-// ---------------------------------------------------------------------------
 app.post('/tasks', (req, res) => {
   const { title } = req.body;
 
@@ -120,9 +133,6 @@ app.get('/tasks/:id', (req, res) => {
   res.json(task);
 });
 
-// ---------------------------------------------------------------------------
-// Stage 4 — Update & Delete
-// ---------------------------------------------------------------------------
 app.put('/tasks/:id', (req, res) => {
   const id = Number(req.params.id);
   const task = tasks.find((t) => t.id === id);
@@ -168,9 +178,6 @@ app.delete('/tasks/:id', (req, res) => {
   res.status(204).send();
 });
 
-// ---------------------------------------------------------------------------
-// Stage 0 — start the server
-// ---------------------------------------------------------------------------
 app.listen(port, () => {
   console.log(`CRUD API listening on port ${port}`);
 });
