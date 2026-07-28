@@ -1,5 +1,5 @@
-// Task API — a small in-memory CRUD server for a to-do list.
-// Stages 0–6 of the W2 assignment, plus the optional extras.
+// Task API — now backed by a real SQLite database.
+// Stages 0–6 of the W2 assignment, plus the optional extras, plus W3 database work.
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
 const openapi = require('./openapi.json');
@@ -32,8 +32,7 @@ if (countRow.count === 0) {
 }
 
 // ---------------------------------------------------------------------------
-// "Database" — just a list in memory. Gone when the server restarts.
-// (That data loss is the whole point of next week's database lesson.)
+// Old in-memory array — still used by /reset for now, will be replaced later.
 // ---------------------------------------------------------------------------
 const SEED_TASKS = [
   { id: 1, title: 'Buy groceries', done: false },
@@ -69,17 +68,18 @@ app.get('/health', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Stage 2 — Read: list + single task (with optional filtering/search extras)
+// W3 Stage 1 — Read: list + single task, now from the database
 // ---------------------------------------------------------------------------
 app.get('/tasks', (req, res) => {
-  let result = tasks;
+  let sql = 'SELECT * FROM tasks WHERE 1=1';
+  const params = [];
 
   if (req.query.done !== undefined) {
     if (req.query.done !== 'true' && req.query.done !== 'false') {
       return res.status(400).json({ error: 'done must be true or false' });
     }
-    const done = req.query.done === 'true';
-    result = result.filter((t) => t.done === done);
+    sql += ' AND done = ?';
+    params.push(req.query.done === 'true' ? 1 : 0);
   }
 
   if (req.query.search !== undefined) {
@@ -87,13 +87,29 @@ app.get('/tasks', (req, res) => {
     if (word === '') {
       return res.status(400).json({ error: 'search must not be empty' });
     }
-    const lower = word.toLowerCase();
-    result = result.filter((t) => t.title.toLowerCase().includes(lower));
+    sql += ' AND title LIKE ?';
+    params.push(`%${word}%`);
   }
 
+  const rows = db.prepare(sql).all(...params);
+  const result = rows.map((r) => ({ ...r, done: Boolean(r.done) }));
   res.json(result);
 });
 
+app.get('/tasks/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+
+  if (!row) {
+    return res.status(404).json({ error: `Task ${id} not found` });
+  }
+
+  res.json({ ...row, done: Boolean(row.done) });
+});
+
+// ---------------------------------------------------------------------------
+// Extras — stats (still using the old array for now)
+// ---------------------------------------------------------------------------
 app.get('/stats', (req, res) => {
   const done = tasks.filter((t) => t.done).length;
   res.json({
@@ -108,6 +124,9 @@ app.post('/reset', (req, res) => {
   res.json(tasks);
 });
 
+// ---------------------------------------------------------------------------
+// Stage 3 — Create (still using the old array — updated in W3 Stage 2)
+// ---------------------------------------------------------------------------
 app.post('/tasks', (req, res) => {
   const { title } = req.body;
 
@@ -122,17 +141,9 @@ app.post('/tasks', (req, res) => {
   res.status(201).json(task);
 });
 
-app.get('/tasks/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const task = tasks.find((t) => t.id === id);
-
-  if (!task) {
-    return res.status(404).json({ error: `Task ${id} not found` });
-  }
-
-  res.json(task);
-});
-
+// ---------------------------------------------------------------------------
+// Stage 4 — Update & Delete (still using the old array — updated in W3 Stage 3)
+// ---------------------------------------------------------------------------
 app.put('/tasks/:id', (req, res) => {
   const id = Number(req.params.id);
   const task = tasks.find((t) => t.id === id);
@@ -178,6 +189,9 @@ app.delete('/tasks/:id', (req, res) => {
   res.status(204).send();
 });
 
+// ---------------------------------------------------------------------------
+// Stage 0 — start the server
+// ---------------------------------------------------------------------------
 app.listen(port, () => {
   console.log(`CRUD API listening on port ${port}`);
 });
