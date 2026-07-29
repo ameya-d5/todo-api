@@ -25,14 +25,15 @@ db.exec(`
 
 const countRow = db.prepare('SELECT COUNT(*) AS count FROM tasks').get();
 if (countRow.count === 0) {
-  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
-  insert.run('Buy groceries', 0);
-  insert.run('Walk the dog', 1);
-  insert.run('Read a book', 0);
+  const insertSeed = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
+  insertSeed.run('Buy groceries', 0);
+  insertSeed.run('Walk the dog', 1);
+  insertSeed.run('Read a book', 0);
 }
 
 // ---------------------------------------------------------------------------
-// Old in-memory array — still used by /reset for now, will be replaced later.
+// Old in-memory array — only /stats, /reset, PUT, and DELETE still use this.
+// Will be replaced in W3 Stage 3.
 // ---------------------------------------------------------------------------
 const SEED_TASKS = [
   { id: 1, title: 'Buy groceries', done: false },
@@ -68,7 +69,7 @@ app.get('/health', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 1 — Read: list + single task, now from the database
+// W3 Stage 1 — Read: list + single task, from the database
 // ---------------------------------------------------------------------------
 app.get('/tasks', (req, res) => {
   let sql = 'SELECT * FROM tasks WHERE 1=1';
@@ -125,7 +126,7 @@ app.post('/reset', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Stage 3 — Create (still using the old array — updated in W3 Stage 2)
+// W3 Stage 2 — Create: now inserts into the database
 // ---------------------------------------------------------------------------
 app.post('/tasks', (req, res) => {
   const { title } = req.body;
@@ -134,11 +135,11 @@ app.post('/tasks', (req, res) => {
     return res.status(400).json({ error: 'title is required and cannot be empty' });
   }
 
-  const id = tasks.length === 0 ? 1 : Math.max(...tasks.map((t) => t.id)) + 1;
-  const task = { id, title: String(title).trim(), done: false };
+  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
+  const info = insert.run(String(title).trim(), 0);
 
-  tasks.push(task);
-  res.status(201).json(task);
+  const newRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json({ ...newRow, done: Boolean(newRow.done) });
 });
 
 // ---------------------------------------------------------------------------
