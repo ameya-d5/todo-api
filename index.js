@@ -1,4 +1,4 @@
-// Task API — now backed by a real SQLite database.
+// Task API — fully backed by a real SQLite database.
 // Stages 0–6 of the W2 assignment, plus the optional extras, plus W3 database work.
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
@@ -29,23 +29,6 @@ if (countRow.count === 0) {
   insertSeed.run('Buy groceries', 0);
   insertSeed.run('Walk the dog', 1);
   insertSeed.run('Read a book', 0);
-}
-
-// ---------------------------------------------------------------------------
-// Old in-memory array — only /stats, /reset, PUT, and DELETE still use this.
-// Will be replaced in W3 Stage 3.
-// ---------------------------------------------------------------------------
-const SEED_TASKS = [
-  { id: 1, title: 'Buy groceries', done: false },
-  { id: 2, title: 'Walk the dog', done: true },
-  { id: 3, title: 'Read a book', done: false },
-];
-
-const tasks = SEED_TASKS.map((task) => ({ ...task }));
-
-function resetTasks() {
-  tasks.length = 0;
-  tasks.push(...SEED_TASKS.map((task) => ({ ...task })));
 }
 
 // ---------------------------------------------------------------------------
@@ -109,24 +92,27 @@ app.get('/tasks/:id', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Extras — stats (still using the old array for now)
+// W3 Stage 3 — stats and reset, from the database
 // ---------------------------------------------------------------------------
 app.get('/stats', (req, res) => {
-  const done = tasks.filter((t) => t.done).length;
-  res.json({
-    total: tasks.length,
-    done,
-    open: tasks.length - done,
-  });
+  const total = db.prepare('SELECT COUNT(*) AS count FROM tasks').get().count;
+  const done = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE done = 1').get().count;
+  res.json({ total, done, open: total - done });
 });
 
 app.post('/reset', (req, res) => {
-  resetTasks();
-  res.json(tasks);
+  db.exec('DELETE FROM tasks');
+  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
+  insert.run('Buy groceries', 0);
+  insert.run('Walk the dog', 1);
+  insert.run('Read a book', 0);
+
+  const rows = db.prepare('SELECT * FROM tasks').all();
+  res.json(rows.map((r) => ({ ...r, done: Boolean(r.done) })));
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 2 — Create: now inserts into the database
+// W3 Stage 2 — Create: inserts into the database
 // ---------------------------------------------------------------------------
 app.post('/tasks', (req, res) => {
   const { title } = req.body;
@@ -143,13 +129,13 @@ app.post('/tasks', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Stage 4 — Update & Delete (still using the old array — updated in W3 Stage 3)
+// W3 Stage 3 — Update & Delete, with real SQL
 // ---------------------------------------------------------------------------
 app.put('/tasks/:id', (req, res) => {
   const id = Number(req.params.id);
-  const task = tasks.find((t) => t.id === id);
+  const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 
-  if (!task) {
+  if (!existing) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
@@ -161,32 +147,38 @@ app.put('/tasks/:id', (req, res) => {
     return res.status(400).json({ error: 'request body must include title and/or done' });
   }
 
+  let newTitle = existing.title;
+  let newDone = existing.done;
+
   if (hasTitle) {
     if (title === null || String(title).trim() === '') {
       return res.status(400).json({ error: 'title cannot be empty' });
     }
-    task.title = String(title).trim();
+    newTitle = String(title).trim();
   }
 
   if (hasDone) {
     if (typeof done !== 'boolean') {
       return res.status(400).json({ error: 'done must be a boolean' });
     }
-    task.done = done;
+    newDone = done ? 1 : 0;
   }
 
-  res.json(task);
+  db.prepare('UPDATE tasks SET title = ?, done = ? WHERE id = ?').run(newTitle, newDone, id);
+
+  const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  res.json({ ...updated, done: Boolean(updated.done) });
 });
 
 app.delete('/tasks/:id', (req, res) => {
   const id = Number(req.params.id);
-  const index = tasks.findIndex((t) => t.id === id);
+  const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 
-  if (index === -1) {
+  if (!existing) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
-  tasks.splice(index, 1);
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
   res.status(204).send();
 });
 
