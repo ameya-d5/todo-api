@@ -1,43 +1,36 @@
-// Task API — fully backed by a real SQLite database.
-// Stages 0–6 of the W2 assignment, plus the optional extras, plus W3 database work.
+// Task API — now backed by PostgreSQL, running inside Docker.
+// Stages 0–6 of the W2 assignment, W3's SQLite work, and now A3's Postgres migration.
+//
+// KEY IDEA: nothing about how a client talks to this API changed.
+// Same URLs, same status codes, same validation rules.
+// Only the storage underneath changed — first from memory to SQLite,
+// now from SQLite to a real Postgres database running in a container.
+
 const express = require('express');
 const swaggerUi = require('swagger-ui-express');
 const openapi = require('./openapi.json');
 const app = express();
 const port = 3000;
 
-// Express needs this to parse JSON request bodies.
+// Express needs this to parse JSON request bodies (e.g. the {"title": "..."} you POST).
 app.use(express.json());
 
 // ---------------------------------------------------------------------------
-// W3 Stage 0 — SQLite database setup
+// A3 — Postgres repository. This one file is the ONLY place in the whole app
+// that knows how data is actually stored. Every route below calls these
+// functions instead of talking to a database directly — that's the
+// "repository pattern," and it's why swapping databases doesn't touch routes.
 // ---------------------------------------------------------------------------
-const { DatabaseSync } = require('node:sqlite');
-const db = new DatabaseSync('tasks.db');
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    done INTEGER NOT NULL DEFAULT 0
-  )
-`);
-
-const countRow = db.prepare('SELECT COUNT(*) AS count FROM tasks').get();
-if (countRow.count === 0) {
-  const insertSeed = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
-  insertSeed.run('Buy groceries', 0);
-  insertSeed.run('Walk the dog', 1);
-  insertSeed.run('Read a book', 0);
-}
+const tasksRepo = require('./tasksRepository.postgres');
 
 // ---------------------------------------------------------------------------
-// Stage 5 — Swagger UI at /docs
+// Stage 5 — Swagger UI at /docs (unchanged from before — has nothing to do
+// with the database, purely documentation/testing UI)
 // ---------------------------------------------------------------------------
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi));
 
 // ---------------------------------------------------------------------------
-// Stage 1 — the front door
+// Stage 1 — the front door. Static info, no database involved at all.
 // ---------------------------------------------------------------------------
 app.get('/', (req, res) => {
   res.json({
@@ -52,138 +45,125 @@ app.get('/health', (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 1 — Read: list + single task, from the database
+// Read: list tasks (optionally filtered), or get a single task by id.
+// Note "async" on every route below — talking to Postgres happens over a
+// network connection, which is never instant, unlike SQLite reading a local
+// file. "await" pauses this function until the database actually responds.
 // ---------------------------------------------------------------------------
-app.get('/tasks', (req, res) => {
-  let sql = 'SELECT * FROM tasks WHERE 1=1';
-  const params = [];
-
-  if (req.query.done !== undefined) {
-    if (req.query.done !== 'true' && req.query.done !== 'false') {
-      return res.status(400).json({ error: 'done must be true or false' });
-    }
-    sql += ' AND done = ?';
-    params.push(req.query.done === 'true' ? 1 : 0);
+app.get('/tasks', async (req, res) => {
+  // Validate query parameters BEFORE asking the repository for anything —
+  // same validation-first habit as always, just checking different inputs.
+  if (req.query.done !== undefined && req.query.done !== 'true' && req.query.done !== 'false') {
+    return res.status(400).json({ error: 'done must be true or false' });
+  }
+  if (req.query.search !== undefined && String(req.query.search).trim() === '') {
+    return res.status(400).json({ error: 'search must not be empty' });
   }
 
-  if (req.query.search !== undefined) {
-    const word = String(req.query.search).trim();
-    if (word === '') {
-      return res.status(400).json({ error: 'search must not be empty' });
-    }
-    sql += ' AND title LIKE ?';
-    params.push(`%${word}%`);
-  }
+  // Build a plain filters object — the repository doesn't need to know
+  // anything about HTTP query strings, just clean true/false and strings.
+  const filters = {};
+  if (req.query.done !== undefined) filters.done = req.query.done === 'true';
+  if (req.query.search !== undefined) filters.search = req.query.search;
 
-  const rows = db.prepare(sql).all(...params);
-  const result = rows.map((r) => ({ ...r, done: Boolean(r.done) }));
-  res.json(result);
+  const tasks = await tasksRepo.getAllTasks(filters);
+  res.json(tasks);
 });
 
-app.get('/tasks/:id', (req, res) => {
+app.get('/tasks/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  const task = await tasksRepo.getTaskById(id);
 
-  if (!row) {
+  if (!task) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
-  res.json({ ...row, done: Boolean(row.done) });
+  res.json(task);
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 3 — stats and reset, from the database
+// Stats and reset — both now ask Postgres to do the counting/reseeding,
+// instead of looping over a JavaScript array like the very first version did.
 // ---------------------------------------------------------------------------
-app.get('/stats', (req, res) => {
-  const total = db.prepare('SELECT COUNT(*) AS count FROM tasks').get().count;
-  const done = db.prepare('SELECT COUNT(*) AS count FROM tasks WHERE done = 1').get().count;
-  res.json({ total, done, open: total - done });
+app.get('/stats', async (req, res) => {
+  const stats = await tasksRepo.getStats();
+  res.json(stats);
 });
 
-app.post('/reset', (req, res) => {
-  db.exec('DELETE FROM tasks');
-  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
-  insert.run('Buy groceries', 0);
-  insert.run('Walk the dog', 1);
-  insert.run('Read a book', 0);
-
-  const rows = db.prepare('SELECT * FROM tasks').all();
-  res.json(rows.map((r) => ({ ...r, done: Boolean(r.done) })));
+app.post('/reset', async (req, res) => {
+  const tasks = await tasksRepo.resetTasks();
+  res.json(tasks);
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 2 — Create: inserts into the database
+// Create: same validation as every previous version (empty title -> 400),
+// just delegating the actual insert to the repository.
 // ---------------------------------------------------------------------------
-app.post('/tasks', (req, res) => {
+app.post('/tasks', async (req, res) => {
   const { title } = req.body;
 
   if (title === undefined || title === null || String(title).trim() === '') {
     return res.status(400).json({ error: 'title is required and cannot be empty' });
   }
 
-  const insert = db.prepare('INSERT INTO tasks (title, done) VALUES (?, ?)');
-  const info = insert.run(String(title).trim(), 0);
-
-  const newRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(info.lastInsertRowid);
-  res.status(201).json({ ...newRow, done: Boolean(newRow.done) });
+  const task = await tasksRepo.createTask(String(title).trim());
+  res.status(201).json(task);
 });
 
 // ---------------------------------------------------------------------------
-// W3 Stage 3 — Update & Delete, with real SQL
+// Update: same "only change what was sent" logic as before. The repository
+// handles merging the existing row with whatever new values were provided.
 // ---------------------------------------------------------------------------
-app.put('/tasks/:id', (req, res) => {
+app.put('/tasks/:id', async (req, res) => {
   const id = Number(req.params.id);
-  const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-
-  if (!existing) {
-    return res.status(404).json({ error: `Task ${id} not found` });
-  }
-
   const { title, done } = req.body ?? {};
+
+  // Distinguish "field wasn't sent at all" from "field was sent as null/empty"
   const hasTitle = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'title');
   const hasDone = Object.prototype.hasOwnProperty.call(req.body ?? {}, 'done');
 
   if (!hasTitle && !hasDone) {
     return res.status(400).json({ error: 'request body must include title and/or done' });
   }
-
-  let newTitle = existing.title;
-  let newDone = existing.done;
-
-  if (hasTitle) {
-    if (title === null || String(title).trim() === '') {
-      return res.status(400).json({ error: 'title cannot be empty' });
-    }
-    newTitle = String(title).trim();
+  if (hasTitle && (title === null || String(title).trim() === '')) {
+    return res.status(400).json({ error: 'title cannot be empty' });
+  }
+  if (hasDone && typeof done !== 'boolean') {
+    return res.status(400).json({ error: 'done must be a boolean' });
   }
 
-  if (hasDone) {
-    if (typeof done !== 'boolean') {
-      return res.status(400).json({ error: 'done must be a boolean' });
-    }
-    newDone = done ? 1 : 0;
-  }
+  // Only pass fields that were actually provided — the repository will keep
+  // existing values for anything left as "undefined" here.
+  const updated = await tasksRepo.updateTask(id, {
+    title: hasTitle ? String(title).trim() : undefined,
+    done: hasDone ? done : undefined,
+  });
 
-  db.prepare('UPDATE tasks SET title = ?, done = ? WHERE id = ?').run(newTitle, newDone, id);
-
-  const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-  res.json({ ...updated, done: Boolean(updated.done) });
-});
-
-app.delete('/tasks/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-
-  if (!existing) {
+  if (!updated) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
-  db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
+  res.json(updated);
+});
+
+// ---------------------------------------------------------------------------
+// Delete: repository reports back whether a row was actually deleted,
+// which tells us whether to send 204 or 404.
+// ---------------------------------------------------------------------------
+app.delete('/tasks/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const deleted = await tasksRepo.deleteTask(id);
+
+  if (!deleted) {
+    return res.status(404).json({ error: `Task ${id} not found` });
+  }
+
   res.status(204).send();
 });
 
 // ---------------------------------------------------------------------------
-// Stage 0 — start the server
+// Start the server. Note: this has never changed across the whole project —
+// memory, SQLite, or Postgres, the server itself starts the exact same way.
 // ---------------------------------------------------------------------------
 app.listen(port, () => {
   console.log(`CRUD API listening on port ${port}`);
