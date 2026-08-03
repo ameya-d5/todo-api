@@ -54,4 +54,34 @@ SELECT * FROM tasks WHERE done = 1;
 
 ### Database viewer screenshot![alt text](<Tasks in DB.jpg>)
 
-[drag your DB Browser screenshot here]
+## Running with Docker (recommended)
+
+The whole stack — app + Postgres — starts with one command:
+
+\`\`\`
+docker compose up
+\`\`\`
+
+This builds the app image, starts Postgres with a persistent volume, and starts the API on port 3000.
+
+**First-time setup:** the `tasks` table needs to be created once inside the container:
+\`\`\`
+docker exec -it todo-api-db-1 psql -U postgres -c "CREATE TABLE IF NOT EXISTS tasks (id SERIAL PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT false);"
+\`\`\`
+
+## Database migration notes
+
+This project originally used an in-memory array, then SQLite (see commit history), and now uses PostgreSQL running in Docker.
+
+**Honest note on architecture:** the Postgres repository (`tasksRepository.postgres.js`) implements the same functions as the previous SQLite version. The Express routes and business logic in `index.js` did not need to change — only `await` was added to each route, since Postgres queries happen over a network connection rather than reading a local file instantly. This is the "repository pattern" in action: the API is a stable contract, and the storage underneath it is a swappable implementation detail.
+
+**How persistence was verified:** created several tasks via the API, then ran `docker compose down` (which removes the containers entirely) followed by `docker compose up` (which recreates them from scratch). The Postgres logs showed `"appears to contain a database; Skipping initialization"`, confirming the volume — not the container — is what holds the actual data. A `GET /tasks` afterward confirmed all previously created tasks were still present.
+
+## Environment setup
+
+Copy `.env.example` to `.env` and fill in real values:
+\`\`\`
+DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/postgres
+\`\`\`
+
+`.env` is gitignored and never committed.
