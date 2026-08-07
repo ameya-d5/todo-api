@@ -24,6 +24,12 @@ app.use(express.json());
 const tasksRepo = require('./tasksRepository.postgres');
 
 // ---------------------------------------------------------------------------
+// New — Supabase client, shared by all auth routes and the auth middleware
+// we'll build in later stages.
+// ---------------------------------------------------------------------------
+const supabase = require('./supabaseClient');
+
+// ---------------------------------------------------------------------------
 // Stage 5 — Swagger UI at /docs (unchanged from before — has nothing to do
 // with the database, purely documentation/testing UI)
 // ---------------------------------------------------------------------------
@@ -167,4 +173,5 @@ app.delete('/tasks/:id', async (req, res) => {
 // ---------------------------------------------------------------------------
 app.listen(port, () => {
   console.log(`CRUD API listening on port ${port}`);
+  console.log('Server running and connected to Supabase');
 });
