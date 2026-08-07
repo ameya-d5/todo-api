@@ -34,7 +34,7 @@ const supabase = require('./supabaseClient');
 // with the database, purely documentation/testing UI)
 // ---------------------------------------------------------------------------
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi));
-
+app.use('/auth', require('./authRoutes'));
 // ---------------------------------------------------------------------------
 // Stage 1 — the front door. Static info, no database involved at all.
 // ---------------------------------------------------------------------------
