@@ -1,87 +1,96 @@
-# Task API
+# Todo API — with Supabase Authentication
 
-A simple CRUD API for managing a to-do list, built with Express.
+A REST API for managing tasks, backed by PostgreSQL, with authentication and route protection powered by Supabase Auth. Public info is readable by anyone; task data and user-profile routes require a valid JWT.
 
-## How to run
+## What this project is
 
-1. Install dependencies: `npm install`
-2. Start the server: `node index.js`
-3. Visit `http://localhost:3000/docs` for interactive API documentation
+This started as a plain CRUD task API (in-memory → SQLite → Postgres). This version adds a full authentication layer:
 
-## Endpoints
+- Users sign up and log in through **Supabase Auth**, which issues JWTs.
+- Protected routes verify that JWT via Supabase before allowing access.
+- Token verification is centralized in reusable Express middleware, not repeated per-route.
+- Swagger UI documents every route, including which ones require a Bearer token.
 
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | / | API info |
-| GET | /health | Health check |
-| GET | /tasks | List all tasks (supports ?done= and ?search= filters) |
-| GET | /tasks/:id | Get one task |
-| POST | /tasks | Create a task |
-| PUT | /tasks/:id | Update a task |
-| DELETE | /tasks/:id | Delete a task |
-| GET | /stats | Task counts |
-| POST | /reset | Restore seed data |
+## Tech stack
 
-## Example request
+- Node.js + Express
+- PostgreSQL (task storage)
+- Supabase (authentication / JWT issuance and verification)
+- Swagger UI (API docs at `/docs`)
 
-    curl.exe -i -X POST http://localhost:3000/tasks -H "Content-Type: application/json" -d '{\"title\": \"Test task\"}'
+## Setup
 
-Response:
+1. Clone the repo and install dependencies:
 
-    {"id":5,"title":"Test task","done":false}
+git clone https://github.com/ameya-d5/todo-api.git
+cd todo-api
+npm install
+
+2. Create a `.env` file in the project root:
+
+SUPABASE_URL=your_supabase_project_url
+SUPABASE_KEY=your_supabase_publishable_key
+PORT=3000
+
+Get these values from your own Supabase project under **Project Settings → API**.
+
+3. In your Supabase project, go to **Authentication → Sign In / Providers → Email** and turn **off "Confirm email"** — this lets test signups work immediately without needing real email delivery.
+
+## Running it
+
+node index.js
+
+You should see:
+
+CRUD API listening on port 3000
+Server running and connected to Supabase
+
+Swagger docs are available at: `http://localhost:3000/docs`
+
+## API Reference
+
+| Method | Route                  | Auth required | Description                          |
+|--------|-------------------------|:--------------:|--------------------------------------|
+| POST   | `/auth/signup`           | No             | Create a new user account            |
+| POST   | `/auth/login`            | No             | Log in, receive access + refresh token |
+| POST   | `/auth/logout`           | **Yes**        | End the current session              |
+| GET    | `/public/info`           | No             | Public, unauthenticated info         |
+| GET    | `/protected/profile`     | **Yes**        | Get the logged-in user's profile     |
+| GET    | `/protected/dashboard`   | **Yes**        | Get the logged-in user's dashboard   |
+| GET    | `/tasks`                 | No             | List tasks                           |
+| POST   | `/tasks`                 | No             | Create a task                        |
+| GET    | `/tasks/{id}`             | No             | Get one task                         |
+| PUT    | `/tasks/{id}`             | No             | Update a task                        |
+| DELETE | `/tasks/{id}`             | No             | Delete a task                        |
+| GET    | `/stats`                  | No             | Task counts                          |
+| POST   | `/reset`                  | No             | Reset to seed data                   |
+
+**Auth required** means the request must include:
+
+Authorization: Bearer <access_token>
+
+Missing or invalid tokens return `401`.
+
+## Testing with Swagger
+
+1. Go to `/docs`
+2. Use `/auth/login` (via "Try it out") to get a fresh `access_token`
+3. Click the **Authorize** button at the top, paste the token, click Authorize
+4. Now protected routes (padlock icon) can be tested directly with "Try it out"
+
+Note: Supabase tokens expire — if a protected route suddenly returns `401` after previously working, get a fresh token via `/auth/login` and re-authorize.
 
 ## Swagger UI
 
-(screenshot goes here — see step 2)
+![Swagger UI showing auth routes with padlock icons](swagger-screenshot.png)
 
-## Notes
+## Status codes used
 
-Data is stored in memory only — restarting the server resets tasks back to the 3 seed examples.
-
-## Database
-
-This project now uses SQLite instead of an in-memory array, so data survives server restarts.
-
-- **Why SQLite:** it requires no separate database server — just a single file (`tasks.db`) that Node reads and writes directly, making it ideal for learning and small projects.
-- **Where the database lives:** `tasks.db` in the project root. It's automatically created (with the `tasks` table and 3 seed rows) the first time the app runs.
-- **Viewing the database directly:** you can open `tasks.db` with [DB Browser for SQLite](https://sqlitebrowser.org/) to inspect or manually edit the data.
-
-Example SQL query run directly against the database:
-
-\`\`\`sql
-SELECT * FROM tasks WHERE done = 1;
-\`\`\`
-
-### Database viewer screenshot![alt text](<Tasks in DB.jpg>)
-
-## Running with Docker (recommended)
-
-The whole stack — app + Postgres — starts with one command:
-
-\`\`\`
-docker compose up
-\`\`\`
-
-This builds the app image, starts Postgres with a persistent volume, and starts the API on port 3000.
-
-**First-time setup:** the `tasks` table needs to be created once inside the container:
-\`\`\`
-docker exec -it todo-api-db-1 psql -U postgres -c "CREATE TABLE IF NOT EXISTS tasks (id SERIAL PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT false);"
-\`\`\`
-
-## Database migration notes
-
-This project originally used an in-memory array, then SQLite (see commit history), and now uses PostgreSQL running in Docker.
-
-**Honest note on architecture:** the Postgres repository (`tasksRepository.postgres.js`) implements the same functions as the previous SQLite version. The Express routes and business logic in `index.js` did not need to change — only `await` was added to each route, since Postgres queries happen over a network connection rather than reading a local file instantly. This is the "repository pattern" in action: the API is a stable contract, and the storage underneath it is a swappable implementation detail.
-
-**How persistence was verified:** created several tasks via the API, then ran `docker compose down` (which removes the containers entirely) followed by `docker compose up` (which recreates them from scratch). The Postgres logs showed `"appears to contain a database; Skipping initialization"`, confirming the volume — not the container — is what holds the actual data. A `GET /tasks` afterward confirmed all previously created tasks were still present.
-
-## Environment setup
-
-Copy `.env.example` to `.env` and fill in real values:
-\`\`\`
-DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/postgres
-\`\`\`
-
-`.env` is gitignored and never committed.
+| Code | Meaning                                    |
+|------|---------------------------------------------|
+| 200  | Successful read/login                      |
+| 201  | Resource created (signup, task creation)   |
+| 204  | Successful action with no response body (logout, delete) |
+| 400  | Bad request — missing/invalid input        |
+| 401  | Missing, invalid, or expired token; bad login credentials |
+| 404  | Resource not found                         |
