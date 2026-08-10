@@ -3,7 +3,7 @@
   "info": {
     "title": "Task API",
     "version": "1.0",
-    "description": "In-memory CRUD API for tasks."
+    "description": "In-memory CRUD API for tasks, now with Supabase-backed authentication."
   },
   "servers": [
     {
@@ -11,6 +11,131 @@
     }
   ],
   "paths": {
+    "/auth/signup": {
+      "post": {
+        "summary": "Create a new user account",
+        "operationId": "signup",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "User created" },
+          "400": {
+            "description": "Missing fields or Supabase signup error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "summary": "Authenticate and receive a JWT",
+        "operationId": "login",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Login successful, tokens returned" },
+          "400": {
+            "description": "Missing fields",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid login credentials",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "summary": "Terminate the current session",
+        "operationId": "logout",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "Logged out" },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/info": {
+      "get": {
+        "summary": "Public, unauthenticated info",
+        "operationId": "publicInfo",
+        "responses": {
+          "200": { "description": "Public message" }
+        }
+      }
+    },
+    "/protected/profile": {
+      "get": {
+        "summary": "Get the logged-in user's profile",
+        "operationId": "getProfile",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "User profile" },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/protected/dashboard": {
+      "get": {
+        "summary": "Get the logged-in user's dashboard",
+        "operationId": "getDashboard",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Dashboard welcome message" },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks": {
       "get": {
         "summary": "List tasks",
@@ -20,18 +145,13 @@
             "name": "done",
             "in": "query",
             "description": "Filter by completion status",
-            "schema": {
-              "type": "boolean"
-            }
+            "schema": { "type": "boolean" }
           },
           {
             "name": "search",
             "in": "query",
             "description": "Filter tasks whose title contains this word",
-            "schema": {
-              "type": "string",
-              "example": "milk"
-            }
+            "schema": { "type": "string", "example": "milk" }
           }
         ],
         "responses": {
@@ -41,9 +161,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Task"
-                  }
+                  "items": { "$ref": "#/components/schemas/Task" }
                 }
               }
             }
@@ -52,9 +170,7 @@
             "description": "Invalid query parameter",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" }
               }
             }
           }
@@ -67,9 +183,7 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateTaskRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/CreateTaskRequest" }
             }
           }
         },
@@ -78,9 +192,7 @@
             "description": "Task created",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Task"
-                }
+                "schema": { "$ref": "#/components/schemas/Task" }
               }
             }
           },
@@ -88,12 +200,8 @@
             "description": "Invalid request body",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "title is required and cannot be empty"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "title is required and cannot be empty" }
               }
             }
           }
@@ -107,10 +215,7 @@
           "in": "path",
           "required": true,
           "description": "Task id",
-          "schema": {
-            "type": "integer",
-            "example": 1
-          }
+          "schema": { "type": "integer", "example": 1 }
         }
       ],
       "get": {
@@ -121,9 +226,7 @@
             "description": "Task found",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Task"
-                }
+                "schema": { "$ref": "#/components/schemas/Task" }
               }
             }
           },
@@ -131,12 +234,8 @@
             "description": "Task not found",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "Task 99 not found"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Task 99 not found" }
               }
             }
           }
@@ -149,9 +248,7 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateTaskRequest"
-              }
+              "schema": { "$ref": "#/components/schemas/UpdateTaskRequest" }
             }
           }
         },
@@ -160,9 +257,7 @@
             "description": "Task updated",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Task"
-                }
+                "schema": { "$ref": "#/components/schemas/Task" }
               }
             }
           },
@@ -170,25 +265,11 @@
             "description": "Invalid request body",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
+                "schema": { "$ref": "#/components/schemas/Error" },
                 "examples": {
-                  "emptyBody": {
-                    "value": {
-                      "error": "request body must include title and/or done"
-                    }
-                  },
-                  "emptyTitle": {
-                    "value": {
-                      "error": "title cannot be empty"
-                    }
-                  },
-                  "invalidDone": {
-                    "value": {
-                      "error": "done must be a boolean"
-                    }
-                  }
+                  "emptyBody": { "value": { "error": "request body must include title and/or done" } },
+                  "emptyTitle": { "value": { "error": "title cannot be empty" } },
+                  "invalidDone": { "value": { "error": "done must be a boolean" } }
                 }
               }
             }
@@ -197,12 +278,8 @@
             "description": "Task not found",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "Task 99 not found"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Task 99 not found" }
               }
             }
           }
@@ -212,19 +289,13 @@
         "summary": "Delete a task",
         "operationId": "deleteTask",
         "responses": {
-          "204": {
-            "description": "Task deleted"
-          },
+          "204": { "description": "Task deleted" },
           "404": {
             "description": "Task not found",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "error": "Task 99 not found"
-                }
+                "schema": { "$ref": "#/components/schemas/Error" },
+                "example": { "error": "Task 99 not found" }
               }
             }
           }
@@ -240,9 +311,7 @@
             "description": "Aggregate task statistics",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Stats"
-                }
+                "schema": { "$ref": "#/components/schemas/Stats" }
               }
             }
           }
@@ -260,9 +329,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Task"
-                  }
+                  "items": { "$ref": "#/components/schemas/Task" }
                 }
               }
             }
@@ -272,74 +339,60 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
     "schemas": {
+      "Credentials": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "example": "test@example.com" },
+          "password": { "type": "string", "example": "password123" }
+        }
+      },
       "Task": {
         "type": "object",
         "required": ["id", "title", "done"],
         "properties": {
-          "id": {
-            "type": "integer",
-            "example": 1
-          },
-          "title": {
-            "type": "string",
-            "example": "Buy groceries"
-          },
-          "done": {
-            "type": "boolean",
-            "example": false
-          }
+          "id": { "type": "integer", "example": 1 },
+          "title": { "type": "string", "example": "Buy groceries" },
+          "done": { "type": "boolean", "example": false }
         }
       },
       "CreateTaskRequest": {
         "type": "object",
         "required": ["title"],
         "properties": {
-          "title": {
-            "type": "string",
-            "example": "Buy milk"
-          }
+          "title": { "type": "string", "example": "Buy milk" }
         }
       },
       "UpdateTaskRequest": {
         "type": "object",
         "minProperties": 1,
         "properties": {
-          "title": {
-            "type": "string",
-            "example": "Buy oat milk"
-          },
-          "done": {
-            "type": "boolean",
-            "example": true
-          }
+          "title": { "type": "string", "example": "Buy oat milk" },
+          "done": { "type": "boolean", "example": true }
         }
       },
       "Error": {
         "type": "object",
         "required": ["error"],
         "properties": {
-          "error": {
-            "type": "string"
-          }
+          "error": { "type": "string" }
         }
       },
       "Stats": {
         "type": "object",
         "required": ["total", "done", "open"],
         "properties": {
-          "total": {
-            "type": "integer",
-            "example": 7
-          },
-          "done": {
-            "type": "integer",
-            "example": 3
-          },
-          "open": {
-            "type": "integer",
-            "example": 4
-          }
+          "total": { "type": "integer", "example": 7 },
+          "done": { "type": "integer", "example": 3 },
+          "open": { "type": "integer", "example": 4 }
         }
       }
     }
